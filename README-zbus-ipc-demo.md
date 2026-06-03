@@ -15,7 +15,7 @@ The external module changes are packaged for `west patch`.
 west init -m https://github.com/hlord2000/thingy91x-zbus-ipc-demo thingy91x-zbus-ipc-demo-workspace
 cd thingy91x-zbus-ipc-demo-workspace
 west update
-west patch apply -sm project
+west patch -sm project apply
 ```
 
 `west patch apply` applies:
@@ -45,7 +45,7 @@ The nRF9151 application can be programmed through the Thingy USB MCUboot bridge 
 
 ```bash
 nrfutil device program \
-  --serial-number THINGY91X_8C78CA1E615 \
+  --serial-number <THINGY91X_SERIAL> \
   --firmware build/thingy91x_zbus_hello/dfu_application.zip \
   --options target=nRF91,mcu_end_state=NRFDL_MCU_STATE_APPLICATION
 ```
