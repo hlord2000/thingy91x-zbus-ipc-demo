@@ -1,0 +1,32 @@
+diff --git a/subsys/zbus/proxy_agent/zbus_proxy_agent_ipc.c b/subsys/zbus/proxy_agent/zbus_proxy_agent_ipc.c
+index 1f32b9980e..8d9edff3ce 100644
+--- a/subsys/zbus/proxy_agent/zbus_proxy_agent_ipc.c
++++ b/subsys/zbus/proxy_agent/zbus_proxy_agent_ipc.c
+@@ -114,17 +114,17 @@
+ 		return ret;
+ 	}
+ 
+-	ret = k_sem_take(&ipc_data->ept_bound_sem,
+-			 K_MSEC(CONFIG_ZBUS_PROXY_AGENT_IPC_BIND_TIMEOUT_MS));
+-	if (ret < 0) {
+-		LOG_ERR("IPC endpoint %s failed to bind within %d ms: %d", ipc_data->ept_cfg.name,
+-			CONFIG_ZBUS_PROXY_AGENT_IPC_BIND_TIMEOUT_MS, ret);
+-		ipc_service_deregister_endpoint(&ipc_data->ipc_ept);
+-		ipc_service_close_instance(ipc_config->dev);
+-
+-		return ret;
++	if (CONFIG_ZBUS_PROXY_AGENT_IPC_BIND_TIMEOUT_MS > 0) {
++		ret = k_sem_take(&ipc_data->ept_bound_sem,
++				 K_MSEC(CONFIG_ZBUS_PROXY_AGENT_IPC_BIND_TIMEOUT_MS));
++		if (ret < 0) {
++			LOG_WRN("IPC endpoint %s did not bind within %d ms; continuing async: %d",
++				ipc_data->ept_cfg.name,
++				CONFIG_ZBUS_PROXY_AGENT_IPC_BIND_TIMEOUT_MS, ret);
++		}
+ 	}
+-	LOG_DBG("ZBUS Proxy agent IPC initialized for device %s with endpoint %s",
++
++	LOG_DBG("ZBUS Proxy agent IPC registered for device %s with endpoint %s",
+ 		ipc_config->dev->name, ipc_data->ept_cfg.name);
+ 	ipc_data->initialized = 1U;
+ 

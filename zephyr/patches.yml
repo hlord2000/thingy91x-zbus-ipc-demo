@@ -1,0 +1,145 @@
+patches:
+  - path: pr-96086/0001-zbus-add-multidomain-proxy-agent-core.patch
+    sha256sum: 7c99d14b55368f3f9e2a2ef0043570e5852493803effe59998b3b455b03a9aba
+    module: zephyr
+    author: Trond F. Christiansen
+    email: trond.christiansen@nordicsemi.no
+    date: 2026-03-12
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/96086
+    merge-status: true
+    apply-command: git apply
+  - path: pr-96086/0002-zbus-add-ipc-backend-for-zbus-proxy-agent.patch
+    sha256sum: 303eebb886c2a3254965b06c3883d4aee88ae6fb962897b06a36ef4815308eb8
+    module: zephyr
+    author: Trond F. Christiansen
+    email: trond.christiansen@nordicsemi.no
+    date: 2026-03-12
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/96086
+    merge-status: true
+    apply-command: git apply
+  - path: pr-96086/0003-tests-zbus-add-multidomain-ipc-backend-test-suite.patch
+    sha256sum: 54c0b2d1fd921977ca131dd9ad47654f13c601f120cefe0f35b6cf7c756e06ae
+    module: zephyr
+    author: Trond F. Christiansen
+    email: trond.christiansen@nordicsemi.no
+    date: 2026-03-19
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/96086
+    merge-status: true
+    apply-command: git apply
+  - path: pr-96086/0004-samples-zbus-add-zbus-proxy-agent-ipc-sample.patch
+    sha256sum: 2abbddbc31ca7b6da5921bdb697aa850ff831e30b9574f1ad67163f14f68222f
+    module: zephyr
+    author: Trond F. Christiansen
+    email: trond.christiansen@nordicsemi.no
+    date: 2026-03-12
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/96086
+    merge-status: true
+    apply-command: git apply
+  - path: pr-96086/0005-doc-zbus-add-documentation-for-multi-domain-zbus.patch
+    sha256sum: 1411464b28e412c0feb8c662987de84a9dddf021d826528e0a7b4d6de43717ad
+    module: zephyr
+    author: Trond F. Christiansen
+    email: trond.christiansen@nordicsemi.no
+    date: 2026-03-13
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/96086
+    merge-status: true
+    apply-command: git apply
+  - path: pr-106172/0006-zbus-proxy-agent-remove-unused-code.patch
+    sha256sum: 030efef381ff0873f040d503f0e30cb37c8e4cc1c5a8875fee47f211e9b6b4c4
+    module: zephyr
+    author: Trond F. Christiansen
+    email: trond.christiansen@nordicsemi.no
+    date: 2026-03-24
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/106172
+    merge-status: true
+    apply-command: git apply
+  - path: pr-106172/0007-tests-zbus-add-multidomain-proxy-agent-test-suite.patch
+    sha256sum: 4eea5a8c66878c3aebaade5b7f2760836aea5c8abb314a8f74314370f18d53b1
+    module: zephyr
+    author: Trond F. Christiansen
+    email: trond.christiansen@nordicsemi.no
+    date: 2026-03-12
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/106172
+    merge-status: true
+    apply-command: git apply
+  - path: pr-106172/0008-samples-zbus-proxy-agent-ipc-fix-nrf54-builds.patch
+    sha256sum: 4f3f87a48916a96514f787264f80dbacd8a0ed407799e8e57b8726a3db06586e
+    module: zephyr
+    author: Trond F. Christiansen
+    email: trond.christiansen@nordicsemi.no
+    date: 2026-03-24
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/106172
+    merge-status: true
+    apply-command: git apply
+  - path: pr-107464/0010-ipc-backends-add-serial-ipc-backend.patch
+    sha256sum: a51768bc2767a6ae746db84cb917db26e0f2cd8f2b98289771272ab234de9be6
+    module: zephyr
+    author: Pieter De Gendt
+    email: pieter.degendt@basalte.be
+    date: 2026-04-17
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/107464
+    merge-status: false
+    apply-command: git apply
+  - path: pr-107464/0011-drivers-serial-add-zephyr-uart-emul-link.patch
+    sha256sum: a2b25c0b50962d075e389e5dfe76046c93f473475c22994fba7c51c21521aeb2
+    module: zephyr
+    author: Pieter De Gendt
+    email: pieter.degendt@basalte.be
+    date: 2026-04-17
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/107464
+    merge-status: false
+    apply-command: git apply
+  - path: pr-107464/0012-tests-ipc-backend-add-serial-ipc-backend-tests.patch
+    sha256sum: 2e99c7ab702abad3f148c79a1b893c4da0b87dcaeb70f815676a0cde3176b087
+    module: zephyr
+    author: Pieter De Gendt
+    email: pieter.degendt@basalte.be
+    date: 2026-04-17
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/107464
+    merge-status: false
+    apply-command: git apply
+  - path: pr-107464/0013-doc-ipc-backends-add-serial-backend-protocol-information.patch
+    sha256sum: 9ce45af6d06c855d5aaa246de573c94d267a845b59cf36a306fa13a256fa9b7b
+    module: zephyr
+    author: Pieter De Gendt
+    email: pieter.degendt@basalte.be
+    date: 2026-04-19
+    upstreamable: true
+    merge-pr: https://github.com/zephyrproject-rtos/zephyr/pull/107464
+    merge-status: false
+    apply-command: git apply
+  - path: demo/0014-zbus-proxy-agent-keep-ipc-endpoint-registered-for-async-bind.patch
+    sha256sum: 8a45d1d84c3957fdfcb3b8d5da7331cd14549a9430abe3f8aef9ac56664fe4e3
+    module: zephyr
+    author: hlord2000
+    email: kellyhlord@gmail.com
+    date: 2026-06-03
+    upstreamable: false
+    apply-command: git apply
+    comments: |
+      Demo/product integration patch: keep the zbus proxy-agent IPC endpoint
+      registered when the peer is late, so the nRF5340 connectivity bridge USB
+      stack is not blocked by nRF9151 boot order.
+  - path: nrf/0001-connectivity-bridge-add-zbus-ipc-hello-responder.patch
+    sha256sum: 79cb3d62112e4c2f410deaf27b237f0e4a70f9084ca2bf295b29811dc23a00b4
+    module: nrf
+    author: hlord2000
+    email: kellyhlord@gmail.com
+    date: 2026-06-03
+    upstreamable: false
+    apply-command: git apply
+    comments: |
+      Thingy:91 X demo integration: keep connectivity_bridge as the nRF5340
+      firmware and add a zbus proxy-agent responder on UART1 for the nRF9151
+      application.

@@ -1,0 +1,402 @@
+From 3ac8bedc356ad7f6e077c8d8e224488fef01ef38 Mon Sep 17 00:00:00 2001
+From: "Trond F. Christiansen" <trond.christiansen@nordicsemi.no>
+Date: Thu, 12 Mar 2026 12:50:49 +0100
+Subject: [PATCH] zbus: add IPC backend for zbus proxy agent
+
+Implement IPC backend for ZBus proxy agent, enabling
+message forwarding between domains over IPC endpoints.
+
+Signed-off-by: Trond F. Christiansen <trond.christiansen@nordicsemi.no>
+---
+ .../zbus/proxy_agent/zbus_proxy_agent.h       |   5 +-
+ .../zbus/proxy_agent/zbus_proxy_agent_ipc.h   | 121 ++++++++++++
+ subsys/zbus/proxy_agent/CMakeLists.txt        |   2 +
+ subsys/zbus/proxy_agent/Kconfig               |  21 ++
+ .../zbus/proxy_agent/zbus_proxy_agent_ipc.c   | 186 ++++++++++++++++++
+ 5 files changed, 333 insertions(+), 2 deletions(-)
+ create mode 100644 include/zephyr/zbus/proxy_agent/zbus_proxy_agent_ipc.h
+ create mode 100644 subsys/zbus/proxy_agent/zbus_proxy_agent_ipc.c
+
+diff --git a/include/zephyr/zbus/proxy_agent/zbus_proxy_agent.h b/include/zephyr/zbus/proxy_agent/zbus_proxy_agent.h
+index 4222df59b73bc..1b2d66d37b71b 100644
+--- a/include/zephyr/zbus/proxy_agent/zbus_proxy_agent.h
++++ b/include/zephyr/zbus/proxy_agent/zbus_proxy_agent.h
+@@ -31,7 +31,8 @@ struct zbus_proxy_agent;
+  * @brief Enum for supported proxy agent backend types.
+  */
+ enum zbus_proxy_agent_backend_type {
+-	/* No backends yet */
++	/** IPC backend for inter-process communication */
++	ZBUS_PROXY_AGENT_BACKEND_IPC,
+ };
+ 
+ /**
+@@ -178,7 +179,7 @@ int zbus_init_proxy_agent(const struct zbus_proxy_agent *agent);
+  * node.
+  *
+  * @param _name Name of the proxy agent instance
+- * @param _type Backend type for the proxy agent
++ * @param _type Backend type for the proxy agent (e.g., ZBUS_PROXY_AGENT_BACKEND_IPC)
+  * @param _backend_dt_node Device tree node for the backend configuration
+  */
+ #define ZBUS_PROXY_AGENT_DEFINE(_name, _type, _backend_dt_node)                                    \
+diff --git a/include/zephyr/zbus/proxy_agent/zbus_proxy_agent_ipc.h b/include/zephyr/zbus/proxy_agent/zbus_proxy_agent_ipc.h
+new file mode 100644
+index 0000000000000..e6efe2a3b3b36
+--- /dev/null
++++ b/include/zephyr/zbus/proxy_agent/zbus_proxy_agent_ipc.h
+@@ -0,0 +1,121 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#ifndef ZEPHYR_INCLUDE_ZBUS_PROXY_AGENT_IPC_H_
++#define ZEPHYR_INCLUDE_ZBUS_PROXY_AGENT_IPC_H_
++
++#include <zephyr/kernel.h>
++#include <zephyr/device.h>
++#include <zephyr/devicetree.h>
++#include <zephyr/ipc/ipc_service.h>
++#include <zephyr/zbus/proxy_agent/zbus_proxy_agent.h>
++#include <zephyr/sys/util.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/**
++ * @file zbus_proxy_agent_ipc.h
++ * @brief Zbus Multi-domain API
++ * @defgroup zbus_proxy_agent_ipc_backend Zbus Proxy Agent IPC Backend
++ * @ingroup zbus_proxy_agent
++ *
++ * @details The IPC backend uses a shared-memory message passing model via
++ * `ipc_service`, and therefore transfers fixed-size proxy frames
++ * (`struct zbus_proxy_msg`) between domains. This means on-wire transfer size is
++ * equal to `sizeof(struct zbus_proxy_msg)` even when `message_size` or
++ * `channel_name_len` are smaller. Because this frame size is determined at compile time from
++ * `CONFIG_ZBUS_PROXY_AGENT_MAX_MESSAGE_SIZE` and
++ * `CONFIG_ZBUS_PROXY_AGENT_MAX_CHANNEL_NAME_SIZE`, all communicating domains must use identical
++ * values for these options. The IPC backend validates incoming data against
++ * `sizeof(struct zbus_proxy_msg)`, so mismatched configuration across domains will cause
++ * received messages to be rejected.
++ * @{
++ */
++
++/**
++ * @brief Mutable runtime data for the IPC backend of a Zbus proxy agent.
++ */
++struct zbus_proxy_agent_ipc_data {
++	/** IPC endpoint */
++	struct ipc_ept ipc_ept;
++	/** IPC endpoint configuration */
++	struct ipc_ept_cfg ept_cfg;
++	/** Semaphore to signal when the IPC endpoint is bound */
++	struct k_sem ept_bound_sem;
++	/** Callback function for received data */
++	zbus_proxy_agent_recv_cb_t recv_cb;
++	/** pointer to proxy agent config, used as user data for the receive callback */
++	const struct zbus_proxy_agent *recv_cb_config_ptr;
++	/** 1 once backend init completes successfully, otherwise 0 */
++	uint8_t initialized;
++};
++
++/**
++ * @brief Configuration structure for the IPC backend of a Zbus proxy agent.
++ */
++struct zbus_proxy_agent_ipc_config {
++	/** IPC device */
++	const struct device *dev;
++	/** Endpoint name for IPC */
++	const char *ept_name;
++	/** Pointer to mutable IPC backend runtime data */
++	struct zbus_proxy_agent_ipc_data *data;
++};
++
++/** @cond INTERNAL_HIDDEN */
++
++/**
++ * @brief Backend config creation for IPC type
++ *
++ * @param _name Name of the backend config instance
++ * @param _backend_dt_node Device tree node for the backend configuration
++ */
++#define _ZBUS_PROXY_AGENT_BACKEND_CONFIG_DEFINE_ZBUS_PROXY_AGENT_BACKEND_IPC(_name,                \
++									     _backend_dt_node)     \
++	static struct zbus_proxy_agent_ipc_data _name##_ipc_data = {                               \
++		.ept_cfg = {                                                                       \
++			.name = #_name "_ipc_ept",                                                 \
++		},                                                                                 \
++	};                                                                                         \
++	static const struct zbus_proxy_agent_ipc_config _name##_ipc_config = {                     \
++		.dev = DEVICE_DT_GET(_backend_dt_node),                                            \
++		.ept_name = #_name "_ipc_ept",                                                     \
++		.data = &_name##_ipc_data,                                                         \
++	};
++
++/**
++ * @brief Backend config retrieval for IPC type
++ *
++ * @param _name Name of the backend config instance
++ * @return Pointer to the backend config structure for the specified instance
++ */
++#define _ZBUS_PROXY_AGENT_GET_BACKEND_CONFIG_ZBUS_PROXY_AGENT_BACKEND_IPC(_name)                   \
++	(&_name##_ipc_config)
++
++/* Forward declaration of the IPC backend API */
++extern const struct zbus_proxy_agent_backend_api zbus_proxy_agent_ipc_backend_api;
++
++/**
++ * @brief Backend API retrieval for IPC type
++ *
++ * @return Pointer to the IPC backend API structure
++ */
++#define _ZBUS_PROXY_AGENT_GET_BACKEND_API_ZBUS_PROXY_AGENT_BACKEND_IPC                             \
++	(&zbus_proxy_agent_ipc_backend_api)
++
++/** @endcond */
++
++/**
++ * @}
++ */
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* ZEPHYR_INCLUDE_ZBUS_PROXY_AGENT_IPC_H_ */
+diff --git a/subsys/zbus/proxy_agent/CMakeLists.txt b/subsys/zbus/proxy_agent/CMakeLists.txt
+index e91dcf15e5ac7..10a79a0a177ea 100644
+--- a/subsys/zbus/proxy_agent/CMakeLists.txt
++++ b/subsys/zbus/proxy_agent/CMakeLists.txt
+@@ -7,3 +7,5 @@
+ zephyr_library_sources(zbus_proxy_agent.c)
+ 
+ zephyr_linker_sources(SECTIONS zbus_proxy_agent_sections.ld)
++
++zephyr_library_sources_ifdef(CONFIG_ZBUS_PROXY_AGENT_IPC zbus_proxy_agent_ipc.c)
+diff --git a/subsys/zbus/proxy_agent/Kconfig b/subsys/zbus/proxy_agent/Kconfig
+index f506e900cc1b8..e02186ce92fd7 100644
+--- a/subsys/zbus/proxy_agent/Kconfig
++++ b/subsys/zbus/proxy_agent/Kconfig
+@@ -43,6 +43,26 @@ config ZBUS_PROXY_AGENT_RX_QUEUE_DEPTH
+ 	  Number of proxy messages buffered per proxy agent before incoming
+ 	  messages are dropped.
+ 
++menuconfig ZBUS_PROXY_AGENT_IPC
++	bool "ZBus proxy agent IPC backend"
++	select IPC_SERVICE
++	help
++	  Enables the ZBus proxy agent IPC backend, allowing communication between domains over IPC.
++
++if ZBUS_PROXY_AGENT_IPC
++
++config ZBUS_PROXY_AGENT_IPC_BIND_TIMEOUT_MS
++	int "IPC endpoint bind timeout (milliseconds)"
++	default 5000
++	help
++	  Maximum time to wait for the remote IPC endpoint to bind during initialization.
++
++module = ZBUS_PROXY_AGENT_IPC
++module-str = zbus_proxy_agent_ipc
++source "subsys/logging/Kconfig.template.log_config"
++
++endif # ZBUS_PROXY_AGENT_IPC
++
+ module = ZBUS_PROXY_AGENT
+ module-str = zbus_proxy_agent
+ source "subsys/logging/Kconfig.template.log_config"
+diff --git a/subsys/zbus/proxy_agent/zbus_proxy_agent_ipc.c b/subsys/zbus/proxy_agent/zbus_proxy_agent_ipc.c
+new file mode 100644
+index 0000000000000..a67c31c585fdf
+--- /dev/null
++++ b/subsys/zbus/proxy_agent/zbus_proxy_agent_ipc.c
+@@ -0,0 +1,186 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++#include <zephyr/kernel.h>
++#include <zephyr/zbus/proxy_agent/zbus_proxy_agent_ipc.h>
++#include <zephyr/zbus/proxy_agent/zbus_proxy_agent.h>
++
++#include <zephyr/logging/log.h>
++LOG_MODULE_REGISTER(zbus_proxy_agent_ipc, CONFIG_ZBUS_PROXY_AGENT_IPC_LOG_LEVEL);
++
++static void zbus_proxy_agent_ipc_bound_cb(void *config)
++{
++	struct zbus_proxy_agent_ipc_data *ipc_data = (struct zbus_proxy_agent_ipc_data *)config;
++
++	k_sem_give(&ipc_data->ept_bound_sem);
++	LOG_DBG("IPC endpoint %s bound", ipc_data->ept_cfg.name);
++}
++
++static void zbus_proxy_agent_ipc_error_cb(const char *error_msg, void *config)
++{
++	__maybe_unused struct zbus_proxy_agent_ipc_data *ipc_data =
++		(struct zbus_proxy_agent_ipc_data *)config;
++
++	LOG_ERR("IPC error: %s on endpoint %s", error_msg, ipc_data->ept_cfg.name);
++}
++
++static void zbus_proxy_agent_ipc_recv_callback(const void *data, size_t len, void *config)
++{
++	struct zbus_proxy_agent_ipc_data *ipc_data;
++	const struct zbus_proxy_msg *msg;
++	int ret;
++
++	CHECKIF(data == NULL) {
++		LOG_ERR("Received invalid data");
++		return;
++	}
++	CHECKIF(len == 0 || len != sizeof(struct zbus_proxy_msg)) {
++		LOG_ERR("Received data of invalid length: %zu", len);
++		return;
++	}
++
++	ipc_data = (struct zbus_proxy_agent_ipc_data *)config;
++	msg = (const struct zbus_proxy_msg *)data;
++
++	if (ipc_data->recv_cb) {
++		ret = ipc_data->recv_cb(ipc_data->recv_cb_config_ptr, msg);
++		if (ret < 0) {
++			LOG_WRN("Proxy agent receive callback failed for channel '%s': %d",
++				msg->channel_name, ret);
++		}
++	}
++}
++
++static int zbus_proxy_agent_ipc_backend_init(const struct zbus_proxy_agent *agent)
++{
++	_ZBUS_ASSERT(agent != NULL, "Proxy agent config is NULL in IPC backend init");
++	_ZBUS_ASSERT(agent->backend_config != NULL,
++		     "Backend configuration is NULL in backend_init");
++
++	int ret;
++	const struct zbus_proxy_agent_ipc_config *ipc_config;
++	struct zbus_proxy_agent_ipc_data *ipc_data;
++
++	ipc_config = (const struct zbus_proxy_agent_ipc_config *)agent->backend_config;
++	ipc_data = ipc_config->data;
++
++	CHECKIF(ipc_config->dev == NULL) {
++		LOG_ERR("IPC device is NULL");
++		return -ENODEV;
++	}
++	CHECKIF(ipc_data == NULL) {
++		LOG_ERR("IPC runtime data is NULL");
++		return -EINVAL;
++	}
++	CHECKIF(ipc_data->initialized) {
++		LOG_ERR("IPC backend for endpoint %s already initialized", ipc_config->ept_name);
++		return -EALREADY;
++	}
++
++	LOG_DBG("Initializing IPC backend for proxy agent");
++	LOG_DBG("IPC config pointer: %p, device: %p", (void *)ipc_config, (void *)ipc_config->dev);
++
++	ret = k_sem_init(&ipc_data->ept_bound_sem, 0, 1);
++	if (ret < 0) {
++		LOG_ERR("Failed to initialize IPC endpoint bound semaphore: %d", ret);
++		return ret;
++	}
++
++	if (!device_is_ready(ipc_config->dev)) {
++		LOG_ERR("IPC device is not ready");
++		return -ENODEV;
++	}
++
++	ipc_data->ept_cfg.name = ipc_config->ept_name;
++	ipc_data->ept_cfg.cb.received = zbus_proxy_agent_ipc_recv_callback;
++	ipc_data->ept_cfg.cb.error = zbus_proxy_agent_ipc_error_cb;
++	ipc_data->ept_cfg.cb.bound = zbus_proxy_agent_ipc_bound_cb;
++	ipc_data->ept_cfg.priv = ipc_data;
++
++	ret = ipc_service_open_instance(ipc_config->dev);
++	if (ret < 0) {
++		LOG_ERR("Failed to open IPC instance %s: %d", ipc_config->dev->name, ret);
++		return ret;
++	}
++
++	ret = ipc_service_register_endpoint(ipc_config->dev, &ipc_data->ipc_ept,
++					    &ipc_data->ept_cfg);
++	if (ret < 0) {
++		LOG_ERR("Failed to register IPC endpoint %s: %d", ipc_data->ept_cfg.name, ret);
++		ipc_service_close_instance(ipc_config->dev);
++
++		return ret;
++	}
++
++	ret = k_sem_take(&ipc_data->ept_bound_sem,
++			 K_MSEC(CONFIG_ZBUS_PROXY_AGENT_IPC_BIND_TIMEOUT_MS));
++	if (ret < 0) {
++		LOG_ERR("IPC endpoint %s failed to bind within %d ms: %d", ipc_data->ept_cfg.name,
++			CONFIG_ZBUS_PROXY_AGENT_IPC_BIND_TIMEOUT_MS, ret);
++		ipc_service_deregister_endpoint(&ipc_data->ipc_ept);
++		ipc_service_close_instance(ipc_config->dev);
++
++		return ret;
++	}
++	LOG_DBG("ZBUS Proxy agent IPC initialized for device %s with endpoint %s",
++		ipc_config->dev->name, ipc_data->ept_cfg.name);
++	ipc_data->initialized = 1U;
++
++	return 0;
++}
++
++static int zbus_proxy_agent_ipc_backend_send(const struct zbus_proxy_agent *agent,
++					     struct zbus_proxy_msg *msg)
++{
++	_ZBUS_ASSERT(agent != NULL, "Proxy agent config is NULL in IPC backend send");
++	_ZBUS_ASSERT(msg != NULL, "Message is NULL in IPC backend send");
++
++	int ret;
++	const struct zbus_proxy_agent_ipc_config *ipc_config;
++	struct zbus_proxy_agent_ipc_data *ipc_data;
++
++	ipc_config = (const struct zbus_proxy_agent_ipc_config *)agent->backend_config;
++	ipc_data = ipc_config->data;
++
++	LOG_DBG("Sending message via IPC backend for proxy agent");
++
++	ret = ipc_service_send(&ipc_data->ipc_ept, msg, sizeof(struct zbus_proxy_msg));
++	if (ret != sizeof(struct zbus_proxy_msg)) {
++		LOG_ERR("Failed to send message via IPC endpoint %s: %d", ipc_data->ept_cfg.name,
++			ret);
++		return ret < 0 ? ret : -EIO;
++	}
++
++	return 0;
++}
++
++static int zbus_proxy_agent_ipc_backend_set_recv_cb(const struct zbus_proxy_agent *agent,
++						    zbus_proxy_agent_recv_cb_t recv_cb)
++{
++	_ZBUS_ASSERT(recv_cb != NULL, "Receive callback is NULL in set_recv_cb for IPC backend");
++	_ZBUS_ASSERT(agent != NULL, "Proxy agent config is NULL in set_recv_cb for IPC backend");
++
++	const struct zbus_proxy_agent_ipc_config *ipc_config;
++	struct zbus_proxy_agent_ipc_data *ipc_data;
++
++	ipc_config = (const struct zbus_proxy_agent_ipc_config *)agent->backend_config;
++	ipc_data = ipc_config->data;
++
++	LOG_DBG("Setting receive callback for IPC backend of proxy agent");
++
++	ipc_data->recv_cb = recv_cb;
++	ipc_data->recv_cb_config_ptr = agent;
++
++	return 0;
++}
++
++const struct zbus_proxy_agent_backend_api zbus_proxy_agent_ipc_backend_api = {
++	.backend_init = zbus_proxy_agent_ipc_backend_init,
++	.backend_send = zbus_proxy_agent_ipc_backend_send,
++	.backend_set_recv_cb = zbus_proxy_agent_ipc_backend_set_recv_cb,
++};
++
++ZBUS_PROXY_AGENT_BACKEND_DEFINE(zbus_proxy_agent_ipc_backend_desc, ZBUS_PROXY_AGENT_BACKEND_IPC,
++				&zbus_proxy_agent_ipc_backend_api);

@@ -1,0 +1,206 @@
+diff --git a/applications/connectivity_bridge/boards/thingy91x_nrf5340_cpuapp.conf b/applications/connectivity_bridge/boards/thingy91x_nrf5340_cpuapp.conf
+index 2b87e977d9..1877a793c7 100644
+--- a/applications/connectivity_bridge/boards/thingy91x_nrf5340_cpuapp.conf
++++ b/applications/connectivity_bridge/boards/thingy91x_nrf5340_cpuapp.conf
+@@ -53,3 +53,20 @@ CONFIG_LOG_BACKEND_RTT=n
+ CONFIG_LOG_BACKEND_RTT_MODE_DROP=n
+ CONFIG_CONSOLE=n
+ CONFIG_UART_CONSOLE=n
++
++# Keep UART0 as the connectivity bridge console/CDC0 path, and use UART1
++# as the COBS-framed zbus IPC link to the nRF9151 application.
++CONFIG_BRIDGE_ZBUS_IPC_HELLO=y
++CONFIG_UART_1_ASYNC=n
++CONFIG_UART_1_INTERRUPT_DRIVEN=y
++CONFIG_COBS=y
++CONFIG_RING_BUFFER=y
++CONFIG_EVENTS=y
++CONFIG_ZBUS=y
++CONFIG_ZBUS_CHANNEL_NAME=y
++CONFIG_ZBUS_PROXY_AGENT=y
++CONFIG_ZBUS_PROXY_AGENT_IPC=y
++CONFIG_ZBUS_PROXY_AGENT_MAX_MESSAGE_SIZE=64
++CONFIG_ZBUS_PROXY_AGENT_MAX_CHANNEL_NAME_SIZE=32
++# Do not block connectivity bridge USB startup on the nRF9151 peer.
++CONFIG_ZBUS_PROXY_AGENT_IPC_BIND_TIMEOUT_MS=0
+diff --git a/applications/connectivity_bridge/boards/thingy91x_nrf5340_cpuapp.overlay b/applications/connectivity_bridge/boards/thingy91x_nrf5340_cpuapp.overlay
+index 5cab7cad68..51d26cd58b 100644
+--- a/applications/connectivity_bridge/boards/thingy91x_nrf5340_cpuapp.overlay
++++ b/applications/connectivity_bridge/boards/thingy91x_nrf5340_cpuapp.overlay
+@@ -16,6 +16,7 @@
+ 
+ 	zephyr,user {
+ 		reset-gpios = <&gpio1 7 GPIO_ACTIVE_HIGH>;
++		zbus-proxy-ipc = <&zbus_hello_ipc>;
+ 	};
+ 
+ 	chosen {
+@@ -51,7 +52,13 @@
+ 
+ &uart1 {
+ 	status = "okay";
++	current-speed = <1000000>;
+ 	timer = <&timer2>;
++
++	zbus_hello_ipc: ipc-serial {
++		compatible = "zephyr,ipc-serial";
++		status = "okay";
++	};
+ };
+ 
+ &zephyr_udc0 {
+diff --git a/applications/connectivity_bridge/src/modules/CMakeLists.txt b/applications/connectivity_bridge/src/modules/CMakeLists.txt
+index 678dbcc427..1af504ab80 100644
+--- a/applications/connectivity_bridge/src/modules/CMakeLists.txt
++++ b/applications/connectivity_bridge/src/modules/CMakeLists.txt
+@@ -20,6 +20,10 @@ target_sources_ifdef(CONFIG_BRIDGE_BLE_ENABLE app PRIVATE
+   ${CMAKE_CURRENT_SOURCE_DIR}/ble_handler.c
+ )
+ 
++target_sources_ifdef(CONFIG_BRIDGE_ZBUS_IPC_HELLO app PRIVATE
++  ${CMAKE_CURRENT_SOURCE_DIR}/zbus_ipc_hello.c
++)
++
+ target_sources_ifdef(CONFIG_BRIDGE_MSC_ENABLE app PRIVATE
+   ${CMAKE_CURRENT_SOURCE_DIR}/fs_handler.c
+ )
+diff --git a/applications/connectivity_bridge/src/modules/Kconfig b/applications/connectivity_bridge/src/modules/Kconfig
+index cd1bf3682e..26b4d0c16a 100644
+--- a/applications/connectivity_bridge/src/modules/Kconfig
++++ b/applications/connectivity_bridge/src/modules/Kconfig
+@@ -89,6 +89,22 @@ config BRIDGE_BLE_ALWAYS_ON
+ 
+ endif
+ 
++config BRIDGE_ZBUS_IPC_HELLO
++	bool "Enable zbus IPC hello responder"
++	depends on BOARD_THINGY91X_NRF5340_CPUAPP
++	depends on SERIAL
++	help
++	  Enable a small zbus proxy-agent endpoint on the nRF91-facing UART1.
++	  UART0 remains available to the normal connectivity bridge.
++
++if BRIDGE_ZBUS_IPC_HELLO
++
++module = BRIDGE_ZBUS_IPC_HELLO
++module-str = bridge zbus IPC hello
++source "subsys/logging/Kconfig.template.log_config"
++
++endif
++
+ if PM_DEVICE
+ 
+ module = BRIDGE_POWER_MGMT
+diff --git a/applications/connectivity_bridge/src/modules/uart_handler.c b/applications/connectivity_bridge/src/modules/uart_handler.c
+index fe09838a35..bc23dae358 100644
+--- a/applications/connectivity_bridge/src/modules/uart_handler.c
++++ b/applications/connectivity_bridge/src/modules/uart_handler.c
+@@ -21,7 +21,9 @@ LOG_MODULE_REGISTER(MODULE, CONFIG_BRIDGE_UART_LOG_LEVEL);
+ 
+ static const struct device *devices[] = {
+ 	DEVICE_DT_GET(DT_NODELABEL(uart0)),
++#if !defined(CONFIG_BRIDGE_ZBUS_IPC_HELLO)
+ 	DEVICE_DT_GET(DT_NODELABEL(uart1)),
++#endif
+ };
+ 
+ #define UART_DEVICE_COUNT ARRAY_SIZE(devices)
+diff --git a/applications/connectivity_bridge/src/modules/zbus_ipc_hello.c b/applications/connectivity_bridge/src/modules/zbus_ipc_hello.c
+new file mode 100644
+index 0000000000..fa1eee5209
+--- /dev/null
++++ b/applications/connectivity_bridge/src/modules/zbus_ipc_hello.c
+@@ -0,0 +1,68 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
++ */
++
++#include <zephyr/kernel.h>
++#include <zephyr/logging/log.h>
++#include <zephyr/sys/util.h>
++#include <zephyr/zbus/proxy_agent/zbus_proxy_agent.h>
++#include <zephyr/zbus/proxy_agent/zbus_proxy_agent_ipc.h>
++#include <zephyr/zbus/zbus.h>
++
++#include "zbus_ipc_hello_common.h"
++
++LOG_MODULE_REGISTER(bridge_zbus_ipc_hello, CONFIG_BRIDGE_ZBUS_IPC_HELLO_LOG_LEVEL);
++
++BUILD_ASSERT(sizeof(struct zbus_ipc_hello_msg) <= CONFIG_ZBUS_PROXY_AGENT_MAX_MESSAGE_SIZE,
++	     "zbus_ipc_hello_msg exceeds proxy-agent message size");
++
++ZBUS_PROXY_AGENT_DEFINE(
++	zbus_ipc_hello_proxy,
++	ZBUS_PROXY_AGENT_BACKEND_IPC,
++	DT_PHANDLE(DT_PATH(zephyr_user), zbus_proxy_ipc)
++);
++
++ZBUS_SHADOW_CHAN_DEFINE(
++	zbus_ipc_hello_req_chan,
++	struct zbus_ipc_hello_msg,
++	zbus_ipc_hello_proxy,
++	NULL,
++	ZBUS_OBSERVERS_EMPTY,
++	ZBUS_MSG_INIT(0)
++);
++
++ZBUS_CHAN_DEFINE(
++	zbus_ipc_hello_rsp_chan,
++	struct zbus_ipc_hello_msg,
++	NULL,
++	NULL,
++	ZBUS_OBSERVERS_EMPTY,
++	ZBUS_MSG_INIT(0)
++);
++
++ZBUS_PROXY_ADD_CHAN(zbus_ipc_hello_proxy, zbus_ipc_hello_rsp_chan);
++
++static void req_listener_cb(const struct zbus_channel *chan)
++{
++	const struct zbus_ipc_hello_msg *req = zbus_chan_const_msg(chan);
++	struct zbus_ipc_hello_msg rsp = {
++		.sequence = req->sequence,
++	};
++	int err;
++
++	LOG_INF("nRF5340 received zbus IPC request %u: %s", req->sequence, req->text);
++
++	snprintk(rsp.text, sizeof(rsp.text), "hello from nRF5340");
++
++	err = zbus_chan_pub(&zbus_ipc_hello_rsp_chan, &rsp, K_MSEC(100));
++	if (err) {
++		LOG_ERR("Failed to publish zbus IPC hello response: %d", err);
++	} else {
++		LOG_INF("nRF5340 sent zbus IPC response %u: %s", rsp.sequence, rsp.text);
++	}
++}
++
++ZBUS_LISTENER_DEFINE(zbus_ipc_hello_req_listener, req_listener_cb);
++ZBUS_CHAN_ADD_OBS(zbus_ipc_hello_req_chan, zbus_ipc_hello_req_listener, 0);
+diff --git a/applications/connectivity_bridge/src/modules/zbus_ipc_hello_common.h b/applications/connectivity_bridge/src/modules/zbus_ipc_hello_common.h
+new file mode 100644
+index 0000000000..7ddf3f4af2
+--- /dev/null
++++ b/applications/connectivity_bridge/src/modules/zbus_ipc_hello_common.h
+@@ -0,0 +1,19 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
++ */
++
++#ifndef ZBUS_IPC_HELLO_COMMON_H_
++#define ZBUS_IPC_HELLO_COMMON_H_
++
++#include <stdint.h>
++
++#define ZBUS_IPC_HELLO_TEXT_MAX_LEN 32
++
++struct zbus_ipc_hello_msg {
++	uint32_t sequence;
++	char text[ZBUS_IPC_HELLO_TEXT_MAX_LEN];
++};
++
++#endif /* ZBUS_IPC_HELLO_COMMON_H_ */

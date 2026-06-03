@@ -1,0 +1,883 @@
+From e6888a8b022f21b3d235727a83a0585980f24f49 Mon Sep 17 00:00:00 2001
+From: "Trond F. Christiansen" <trond.christiansen@nordicsemi.no>
+Date: Thu, 12 Mar 2026 12:55:30 +0100
+Subject: [PATCH] samples: zbus: add ZBus proxy agent IPC sample
+
+Add sample application demonstrating ZBus multidomain communication
+over IPC between CPU cores. Shows practical usage of shadow channels
+and proxy agents for inter-core message forwarding.
+
+Signed-off-by: Trond F. Christiansen <trond.christiansen@nordicsemi.no>
+---
+ .../zbus/proxy_agent_ipc/CMakeLists.txt       | 14 +++
+ samples/subsys/zbus/proxy_agent_ipc/Kconfig   |  7 ++
+ .../zbus/proxy_agent_ipc/Kconfig.sysbuild     | 35 +++++++
+ .../subsys/zbus/proxy_agent_ipc/README.rst    | 76 +++++++++++++++
+ .../boards/nrf5340dk_nrf5340_cpuapp.conf      | 12 +++
+ .../boards/nrf5340dk_nrf5340_cpuapp.overlay   | 11 +++
+ .../boards/nrf54h20dk_nrf54h20_cpuapp.overlay | 19 ++++
+ .../boards/nrf54l15dk_nrf54l15_cpuapp.overlay | 48 ++++++++++
+ .../nrf54lm20dk_nrf54lm20a_cpuapp.overlay     | 48 ++++++++++
+ samples/subsys/zbus/proxy_agent_ipc/prj.conf  | 15 +++
+ .../proxy_agent_ipc/remote/CMakeLists.txt     | 14 +++
+ .../zbus/proxy_agent_ipc/remote/Kconfig       |  7 ++
+ .../boards/nrf5340dk_nrf5340_cpunet.conf      | 10 ++
+ .../boards/nrf5340dk_nrf5340_cpunet.overlay   | 11 +++
+ .../boards/nrf54h20dk_nrf54h20_cpurad.overlay | 11 +++
+ .../nrf54l15dk_nrf54l15_cpuflpr.overlay       | 52 +++++++++++
+ .../nrf54lm20dk_nrf54lm20a_cpuflpr.overlay    | 52 +++++++++++
+ .../zbus/proxy_agent_ipc/remote/prj.conf      | 17 ++++
+ .../zbus/proxy_agent_ipc/remote/src/main.c    | 92 +++++++++++++++++++
+ .../subsys/zbus/proxy_agent_ipc/sample.yaml   | 29 ++++++
+ .../subsys/zbus/proxy_agent_ipc/src/main.c    | 92 +++++++++++++++++++
+ .../zbus/proxy_agent_ipc/sysbuild.cmake       | 22 +++++
+ 22 files changed, 694 insertions(+)
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/CMakeLists.txt
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/Kconfig
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/Kconfig.sysbuild
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/README.rst
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/boards/nrf5340dk_nrf5340_cpuapp.conf
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/boards/nrf5340dk_nrf5340_cpuapp.overlay
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/boards/nrf54h20dk_nrf54h20_cpuapp.overlay
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/boards/nrf54l15dk_nrf54l15_cpuapp.overlay
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/boards/nrf54lm20dk_nrf54lm20a_cpuapp.overlay
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/prj.conf
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/remote/CMakeLists.txt
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/remote/Kconfig
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf5340dk_nrf5340_cpunet.conf
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf5340dk_nrf5340_cpunet.overlay
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54h20dk_nrf54h20_cpurad.overlay
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54l15dk_nrf54l15_cpuflpr.overlay
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54lm20dk_nrf54lm20a_cpuflpr.overlay
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/remote/prj.conf
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/remote/src/main.c
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/sample.yaml
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/src/main.c
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/sysbuild.cmake
+
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/CMakeLists.txt b/samples/subsys/zbus/proxy_agent_ipc/CMakeLists.txt
+new file mode 100644
+index 0000000000000..c55ab67249eac
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/CMakeLists.txt
+@@ -0,0 +1,14 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++cmake_minimum_required(VERSION 3.20.0)
++
++find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
++project(zbus_ipc_forwarder)
++
++zephyr_library_include_directories(src)
++
++target_sources(app PRIVATE src/main.c)
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/Kconfig b/samples/subsys/zbus/proxy_agent_ipc/Kconfig
+new file mode 100644
+index 0000000000000..13bdb2c915b54
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/Kconfig
+@@ -0,0 +1,7 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++source "Kconfig.zephyr"
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/Kconfig.sysbuild b/samples/subsys/zbus/proxy_agent_ipc/Kconfig.sysbuild
+new file mode 100644
+index 0000000000000..7b201410e6e5f
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/Kconfig.sysbuild
+@@ -0,0 +1,35 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++source "share/sysbuild/Kconfig"
++
++choice
++	prompt "Remote board target"
++	default REMOTE_BOARD_NRF54H20_CPURAD if BOARD = "nrf54h20dk"
++	default REMOTE_BOARD_NRF54LM20A_CPUFLPR if BOARD = "nrf54lm20dk"
++	default REMOTE_BOARD_NRF54L15_CPUFLPR if BOARD = "nrf54l15dk"
++	default REMOTE_BOARD_NRF5340_CPUNET if BOARD = "nrf5340dk"
++
++config REMOTE_BOARD_NRF54H20_CPURAD
++	bool "nrf54h20dk/nrf54h20/cpurad"
++
++config REMOTE_BOARD_NRF54LM20A_CPUFLPR
++	bool "nrf54lm20dk/nrf54lm20a/cpuflpr"
++
++config REMOTE_BOARD_NRF54L15_CPUFLPR
++	bool "nrf54l15dk/nrf54l15/cpuflpr"
++
++config REMOTE_BOARD_NRF5340_CPUNET
++	bool "nrf5340dk/nrf5340/cpunet"
++
++endchoice
++
++config REMOTE_BOARD
++	string "The board used for remote target"
++	default "nrf54h20dk/nrf54h20/cpurad" if REMOTE_BOARD_NRF54H20_CPURAD
++	default "nrf54l15dk/nrf54l15/cpuflpr" if REMOTE_BOARD_NRF54L15_CPUFLPR
++	default "nrf54lm20dk/nrf54lm20a/cpuflpr" if REMOTE_BOARD_NRF54LM20A_CPUFLPR
++	default "nrf5340dk/nrf5340/cpunet" if REMOTE_BOARD_NRF5340_CPUNET
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/README.rst b/samples/subsys/zbus/proxy_agent_ipc/README.rst
+new file mode 100644
+index 0000000000000..05f4d09aea922
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/README.rst
+@@ -0,0 +1,76 @@
++.. zephyr:code-sample:: zbus-proxy-agent-ipc
++   :name: zbus Proxy agent - IPC
++   :relevant-api: zbus_apis
++
++   Forward zbus messages between different domains using IPC proxy agents.
++
++Overview
++********
++This sample demonstrates zbus proxy agent communication on multi-core platforms.
++The sample implements a request-response pattern where:
++
++- The **application CPU** acts as a requester, publishing requests on a channel and receiving responses on a shadow channel
++- The **remote CPU** acts as a responder, receiving requests on a shadow channel and publishing responses on a channel
++- **IPC proxy agents** automatically synchronize channel data between CPU domains
++
++Each domain defines its own proxy agent and channels.
++
++- The proxy agents are defined with :c:macro:`ZBUS_PROXY_AGENT_DEFINE`
++- Channels are defined with :c:macro:`ZBUS_CHAN_DEFINE` and added to proxy agents with :c:macro:`ZBUS_PROXY_ADD_CHAN`
++- Shadow channels are defined with :c:macro:`ZBUS_SHADOW_CHAN_DEFINE` and automatically mirror channels from other domains
++- Shared data structures (for example, ``struct transfer_data``) are defined separately in each
++  domain's source code but must remain layout-compatible between domains
++
++This architecture enables message passing between different CPU cores while maintaining zbus's
++publish-subscribe structure across domain boundaries.
++
++Building and Running
++********************
++
++This sample uses sysbuild for multi-core platforms. Use the test configurations from sample.yaml:
++
++.. zephyr-app-commands::
++   :zephyr-app: .
++   :board: nrf54h20dk/nrf54h20/cpuapp
++   :goals: build
++   :west-args: -T sample.zbus.proxy_agent_ipc.nrf54h20_cpuapp_cpurad
++
++**Supported platforms and CPU combinations:**
++
++  - **nRF54H20**: CPUAPP + CPURAD
++  - **nRF54L15**: CPUAPP + CPUFLPR
++  - **nRF54LM20**: CPUAPP + CPUFLPR
++  - **nRF5340**: CPUAPP + CPUNET
++
++  Use ``-T <test_name>`` with the corresponding test from sample.yaml to build for different configurations.
++
++Sample Output
++*************
++
++Application CPU Output
++======================
++
++.. code-block:: console
++
++    *** Booting Zephyr OS build v4.3.0-8932-g8ad7a29c8069 ***
++    main: ZBUS Proxy agent IPC Forwarder Sample Application
++    main: Requesting on channel request_channel, listening on channel response_channel
++    main: Published on channel request_channel. Test Value=1
++    main: Received message on channel response_channel. Test Value=2
++    main: Published on channel request_channel. Test Value=2
++    main: Received message on channel response_channel. Test Value=3
++
++Remote CPU Output
++=================
++
++.. code-block:: console
++
++    *** Booting Zephyr OS build v4.3.0-8932-g8ad7a29c8069 ***
++    main: ZBUS Proxy agent IPC Forwarder Sample Application
++    main: Listening for requests on channel request_channel, responding on channel response_channel
++    main: Received message on channel request_channel. Test Value=1
++    main: Sending response: Test Value=2
++    main: Response published on channel response_channel
++    main: Received message on channel request_channel. Test Value=2
++    main: Sending response: Test Value=3
++    main: Response published on channel response_channel
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/boards/nrf5340dk_nrf5340_cpuapp.conf b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf5340dk_nrf5340_cpuapp.conf
+new file mode 100644
+index 0000000000000..4dd6665661a67
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf5340dk_nrf5340_cpuapp.conf
+@@ -0,0 +1,12 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++CONFIG_SOC_NRF53_CPUNET_ENABLE=y
++
++CONFIG_HEAP_MEM_POOL_SIZE=4096
++
++CONFIG_OPENAMP=y
++CONFIG_OPENAMP_SLAVE=n
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/boards/nrf5340dk_nrf5340_cpuapp.overlay b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf5340dk_nrf5340_cpuapp.overlay
+new file mode 100644
+index 0000000000000..8c478d656590b
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf5340dk_nrf5340_cpuapp.overlay
+@@ -0,0 +1,11 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++/ {
++	zephyr,user {
++		zbus-proxy-ipc = <&ipc0>;
++	};
++};
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54h20dk_nrf54h20_cpuapp.overlay b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54h20dk_nrf54h20_cpuapp.overlay
+new file mode 100644
+index 0000000000000..7c69bad302357
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54h20dk_nrf54h20_cpuapp.overlay
+@@ -0,0 +1,19 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++&cpuapp_bellboard {
++	status = "okay";
++};
++
++/ {
++	zephyr,user {
++		zbus-proxy-ipc = <&ipc0>;
++	};
++
++	chosen {
++		/delete-property/ zephyr,bt-hci;
++	};
++};
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54l15dk_nrf54l15_cpuapp.overlay b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54l15dk_nrf54l15_cpuapp.overlay
+new file mode 100644
+index 0000000000000..11ed64a71a34c
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54l15dk_nrf54l15_cpuapp.overlay
+@@ -0,0 +1,48 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++/ {
++	zephyr,user {
++		zbus-proxy-ipc = <&ipc0>;
++	};
++
++	soc {
++		reserved-memory {
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			sram_rx: memory@20018000 {
++				reg = <0x20018000 0x8000>;
++			};
++
++			sram_tx: memory@20020000 {
++				reg = <0x20020000 0x8000>;
++			};
++		};
++	};
++
++	ipc {
++		ipc0: ipc0 {
++			compatible = "zephyr,ipc-icbmsg";
++			dcache-alignment = <32>;
++			tx-region = <&sram_tx>;
++			rx-region = <&sram_rx>;
++			tx-blocks = <16>;
++			rx-blocks = <18>;
++			mboxes = <&cpuapp_vevif_rx 20>, <&cpuapp_vevif_tx 21>;
++			mbox-names = "rx", "tx";
++			status = "okay";
++		};
++	};
++};
++
++&cpuapp_vevif_rx {
++	status = "okay";
++};
++
++&cpuapp_vevif_tx {
++	status = "okay";
++};
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54lm20dk_nrf54lm20a_cpuapp.overlay b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54lm20dk_nrf54lm20a_cpuapp.overlay
+new file mode 100644
+index 0000000000000..aabdbd65bd2d9
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54lm20dk_nrf54lm20a_cpuapp.overlay
+@@ -0,0 +1,48 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++/ {
++	zephyr,user {
++		zbus-proxy-ipc = <&ipc0>;
++	};
++
++	soc {
++		reserved-memory {
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			sram_rx: memory@20057c00 {
++				reg = <0x20057c00 0x8000>;
++			};
++
++			sram_tx: memory@2005fc00 {
++				reg = <0x2005fc00 0x8000>;
++			};
++		};
++	};
++
++	ipc {
++		ipc0: ipc0 {
++			compatible = "zephyr,ipc-icbmsg";
++			dcache-alignment = <32>;
++			tx-region = <&sram_tx>;
++			rx-region = <&sram_rx>;
++			tx-blocks = <16>;
++			rx-blocks = <18>;
++			mboxes = <&cpuapp_vevif_rx 20>, <&cpuapp_vevif_tx 21>;
++			mbox-names = "rx", "tx";
++			status = "okay";
++		};
++	};
++};
++
++&cpuapp_vevif_rx {
++	status = "okay";
++};
++
++&cpuapp_vevif_tx {
++	status = "okay";
++};
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/prj.conf b/samples/subsys/zbus/proxy_agent_ipc/prj.conf
+new file mode 100644
+index 0000000000000..3776660b3f34d
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/prj.conf
+@@ -0,0 +1,15 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++CONFIG_LOG=y
++
++CONFIG_ZBUS=y
++CONFIG_ZBUS_PROXY_AGENT=y
++
++CONFIG_ZBUS_PROXY_AGENT_MAX_MESSAGE_SIZE=16
++CONFIG_ZBUS_PROXY_AGENT_MAX_CHANNEL_NAME_SIZE=20
++
++CONFIG_ZBUS_PROXY_AGENT_IPC=y
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/remote/CMakeLists.txt b/samples/subsys/zbus/proxy_agent_ipc/remote/CMakeLists.txt
+new file mode 100644
+index 0000000000000..37d66ea84a2e6
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/remote/CMakeLists.txt
+@@ -0,0 +1,14 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++cmake_minimum_required(VERSION 3.20.0)
++
++find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
++project(remote_cpurad)
++
++zephyr_library_include_directories(src)
++
++target_sources(app PRIVATE src/main.c)
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/remote/Kconfig b/samples/subsys/zbus/proxy_agent_ipc/remote/Kconfig
+new file mode 100644
+index 0000000000000..13bdb2c915b54
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/remote/Kconfig
+@@ -0,0 +1,7 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++source "Kconfig.zephyr"
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf5340dk_nrf5340_cpunet.conf b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf5340dk_nrf5340_cpunet.conf
+new file mode 100644
+index 0000000000000..082cd2b7502d7
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf5340dk_nrf5340_cpunet.conf
+@@ -0,0 +1,10 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++CONFIG_HEAP_MEM_POOL_SIZE=4096
++
++CONFIG_OPENAMP=y
++CONFIG_OPENAMP_MASTER=n
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf5340dk_nrf5340_cpunet.overlay b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf5340dk_nrf5340_cpunet.overlay
+new file mode 100644
+index 0000000000000..8c478d656590b
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf5340dk_nrf5340_cpunet.overlay
+@@ -0,0 +1,11 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++/ {
++	zephyr,user {
++		zbus-proxy-ipc = <&ipc0>;
++	};
++};
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54h20dk_nrf54h20_cpurad.overlay b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54h20dk_nrf54h20_cpurad.overlay
+new file mode 100644
+index 0000000000000..8c478d656590b
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54h20dk_nrf54h20_cpurad.overlay
+@@ -0,0 +1,11 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++/ {
++	zephyr,user {
++		zbus-proxy-ipc = <&ipc0>;
++	};
++};
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54l15dk_nrf54l15_cpuflpr.overlay b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54l15dk_nrf54l15_cpuflpr.overlay
+new file mode 100644
+index 0000000000000..191aaaca3e7f3
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54l15dk_nrf54l15_cpuflpr.overlay
+@@ -0,0 +1,52 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++/ {
++	zephyr,user {
++		zbus-proxy-ipc = <&ipc0>;
++	};
++
++	soc {
++		reserved-memory {
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			sram_tx: memory@20018000 {
++				reg = <0x20018000 0x8000>;
++			};
++
++			sram_rx: memory@20020000 {
++				reg = <0x20020000 0x8000>;
++			};
++		};
++	};
++
++	ipc {
++		ipc0: ipc0 {
++			compatible = "zephyr,ipc-icbmsg";
++			dcache-alignment = <32>;
++			tx-region = <&sram_tx>;
++			rx-region = <&sram_rx>;
++			tx-blocks = <18>;
++			rx-blocks = <16>;
++			mboxes = <&cpuflpr_vevif_rx 21>, <&cpuflpr_vevif_tx 20>;
++			mbox-names = "rx", "tx";
++			status = "okay";
++		};
++	};
++};
++
++&cpuflpr_vevif_rx {
++	status = "okay";
++};
++
++&cpuflpr_vevif_tx {
++	status = "okay";
++};
++
++&uart30 {
++	/delete-property/ hw-flow-control;
++};
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54lm20dk_nrf54lm20a_cpuflpr.overlay b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54lm20dk_nrf54lm20a_cpuflpr.overlay
+new file mode 100644
+index 0000000000000..ffbac48357aef
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/remote/boards/nrf54lm20dk_nrf54lm20a_cpuflpr.overlay
+@@ -0,0 +1,52 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++/ {
++	zephyr,user {
++		zbus-proxy-ipc = <&ipc0>;
++	};
++
++	soc {
++		reserved-memory {
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			sram_tx: memory@20057c00 {
++				reg = <0x20057c00 0x8000>;
++			};
++
++			sram_rx: memory@2005fc00 {
++				reg = <0x2005fc00 0x8000>;
++			};
++		};
++	};
++
++	ipc {
++		ipc0: ipc0 {
++			compatible = "zephyr,ipc-icbmsg";
++			dcache-alignment = <32>;
++			tx-region = <&sram_tx>;
++			rx-region = <&sram_rx>;
++			tx-blocks = <18>;
++			rx-blocks = <16>;
++			mboxes = <&cpuflpr_vevif_rx 21>, <&cpuflpr_vevif_tx 20>;
++			mbox-names = "rx", "tx";
++			status = "okay";
++		};
++	};
++};
++
++&cpuflpr_vevif_rx {
++	status = "okay";
++};
++
++&cpuflpr_vevif_tx {
++	status = "okay";
++};
++
++&uart30 {
++	/delete-property/ hw-flow-control;
++};
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/remote/prj.conf b/samples/subsys/zbus/proxy_agent_ipc/remote/prj.conf
+new file mode 100644
+index 0000000000000..6247d5e2f9e20
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/remote/prj.conf
+@@ -0,0 +1,17 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++CONFIG_LOG=y
++
++CONFIG_TEST_RANDOM_GENERATOR=y
++
++CONFIG_ZBUS=y
++CONFIG_ZBUS_PROXY_AGENT=y
++
++CONFIG_ZBUS_PROXY_AGENT_MAX_MESSAGE_SIZE=16
++CONFIG_ZBUS_PROXY_AGENT_MAX_CHANNEL_NAME_SIZE=20
++
++CONFIG_ZBUS_PROXY_AGENT_IPC=y
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/remote/src/main.c b/samples/subsys/zbus/proxy_agent_ipc/remote/src/main.c
+new file mode 100644
+index 0000000000000..c1becf21c50c6
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/remote/src/main.c
+@@ -0,0 +1,92 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <zephyr/kernel.h>
++#include <zephyr/logging/log.h>
++#include <zephyr/random/random.h>
++#include <zephyr/zbus/zbus.h>
++#include <zephyr/zbus/proxy_agent/zbus_proxy_agent.h>
++#include <zephyr/zbus/proxy_agent/zbus_proxy_agent_ipc.h>
++
++LOG_MODULE_REGISTER(main, LOG_LEVEL_DBG);
++
++/**
++ * @brief Structure for the message data
++ *
++ * @note Must be kept in sync with the corresponding structure in the other domain to ensure correct
++ * message parsing
++ */
++struct transfer_data {
++	uint32_t test_value;
++};
++
++ZBUS_PROXY_AGENT_DEFINE(
++	proxy_agent,                                     /* Proxy agent name */
++	ZBUS_PROXY_AGENT_BACKEND_IPC,                    /* Proxy agent type */
++	DT_PHANDLE(DT_PATH(zephyr_user), zbus_proxy_ipc) /* Backend node */
++);
++
++/**
++ * Channel definitions
++ * Channel request_channel is shadow channels, shadowing channel from domain A
++ * Channel response_channel is origin channel, being forwarded to domain A
++ */
++
++ZBUS_SHADOW_CHAN_DEFINE(
++	request_channel,      /* Chan name */
++	struct transfer_data, /* Message type */
++
++	proxy_agent,          /* Proxy agent name */
++	NULL,                 /* User data */
++	ZBUS_OBSERVERS_EMPTY, /* Observers */
++	ZBUS_MSG_INIT(0)      /* Initial value */
++);
++
++ZBUS_CHAN_DEFINE(
++	response_channel,     /* Chan name */
++	struct transfer_data, /* Message type */
++
++	NULL,                 /* Validator function */
++	NULL,                 /* User data */
++	ZBUS_OBSERVERS_EMPTY, /* Observers */
++	ZBUS_MSG_INIT(0)      /* Initial value */
++);
++
++ZBUS_PROXY_ADD_CHAN(proxy_agent, response_channel);
++
++/* Listen for requests on the request channel, and respond on the response channel */
++static void ipc_forwarder_listener_cb(const struct zbus_channel *chan)
++{
++	int ret;
++	const struct transfer_data *data = zbus_chan_const_msg(chan);
++	struct transfer_data response = {
++		/* Increment the received value for the response */
++		.test_value = data->test_value + 1,
++	};
++
++	LOG_INF("Received message on channel %s. Test Value=%d", chan->name, data->test_value);
++
++	LOG_INF("Sending response: Test Value=%d", response.test_value);
++
++	ret = zbus_chan_pub(&response_channel, &response, K_MSEC(100));
++	if (ret < 0) {
++		LOG_ERR("Failed to publish response on channel %s: %d", response_channel.name, ret);
++	} else {
++		LOG_INF("Response published on channel %s", response_channel.name);
++	}
++}
++
++ZBUS_LISTENER_DEFINE(ipc_forwarder_listener, ipc_forwarder_listener_cb);
++ZBUS_CHAN_ADD_OBS(request_channel, ipc_forwarder_listener, 0);
++
++int main(void)
++{
++	LOG_INF("ZBUS Proxy agent IPC Forwarder Sample Application");
++	LOG_INF("Listening for requests on channel %s, responding on channel %s",
++		request_channel.name, response_channel.name);
++
++	return 0;
++}
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/sample.yaml b/samples/subsys/zbus/proxy_agent_ipc/sample.yaml
+new file mode 100644
+index 0000000000000..c834107f09069
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/sample.yaml
+@@ -0,0 +1,29 @@
++sample:
++  name: IPC Forwarder
++  description: Sample application demonstrating Zbus IPC forwarder functionality.
++tests:
++  sample.zbus.proxy_agent_ipc.nrf54h20_cpuapp_cpurad:
++    sysbuild: true
++    platform_allow:
++      - nrf54h20dk/nrf54h20/cpuapp
++    extra_args:
++      - ipc_CONFIG_SOC_NRF54H20_CPURAD_ENABLE=y
++
++  sample.zbus.proxy_agent_ipc.nrf54lm20_cpuapp_cpuflpr:
++    sysbuild: true
++    platform_allow:
++      - nrf54lm20dk/nrf54lm20a/cpuapp
++    extra_args:
++      - ipc_SNIPPET=nordic-flpr
++
++  sample.zbus.proxy_agent_ipc.nrf54l15_cpuapp_cpuflpr:
++    sysbuild: true
++    platform_allow:
++      - nrf54l15dk/nrf54l15/cpuapp
++    extra_args:
++      - ipc_SNIPPET=nordic-flpr
++
++  sample.zbus.proxy_agent_ipc.nrf5340_cpuapp_cpunet:
++    sysbuild: true
++    platform_allow:
++      - nrf5340dk/nrf5340/cpuapp
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/src/main.c b/samples/subsys/zbus/proxy_agent_ipc/src/main.c
+new file mode 100644
+index 0000000000000..e9282d01bc3a8
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/src/main.c
+@@ -0,0 +1,92 @@
++/*
++ * Copyright (c) 2026 Nordic Semiconductor ASA
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#include <zephyr/kernel.h>
++#include <zephyr/logging/log.h>
++#include <zephyr/zbus/zbus.h>
++#include <zephyr/zbus/proxy_agent/zbus_proxy_agent.h>
++#include <zephyr/zbus/proxy_agent/zbus_proxy_agent_ipc.h>
++
++LOG_MODULE_REGISTER(main, LOG_LEVEL_DBG);
++
++/**
++ * @brief Structure for the message data
++ *
++ * @note Must be kept in sync with the corresponding structure in the other domain to ensure correct
++ * message parsing
++ */
++struct transfer_data {
++	uint32_t test_value;
++};
++
++ZBUS_PROXY_AGENT_DEFINE(
++	proxy_agent,                                     /* Proxy agent name */
++	ZBUS_PROXY_AGENT_BACKEND_IPC,                    /* Proxy agent type */
++	DT_PHANDLE(DT_PATH(zephyr_user), zbus_proxy_ipc) /* Backend node */
++);
++
++/**
++ * Channel definitions
++ * Channel request_channel is origin channel, being forwarded to domain B
++ * Channel response_channel is shadow channels, shadowing channel from domain B
++ */
++ZBUS_CHAN_DEFINE(
++	request_channel,      /* Chan name */
++	struct transfer_data, /* Message type */
++
++	NULL,                 /* Validator function */
++	NULL,                 /* User data */
++	ZBUS_OBSERVERS_EMPTY, /* Observers */
++	ZBUS_MSG_INIT(0)      /* Initial value */
++);
++
++/* Add request channel to proxy agent forwarding */
++ZBUS_PROXY_ADD_CHAN(proxy_agent, request_channel);
++
++ZBUS_SHADOW_CHAN_DEFINE(
++	response_channel,     /* Chan name */
++	struct transfer_data, /* Message type */
++
++	proxy_agent,          /* Proxy agent name */
++	NULL,                 /* User data */
++	ZBUS_OBSERVERS_EMPTY, /* Observers */
++	ZBUS_MSG_INIT(0)      /* Initial value */
++);
++
++void ipc_forwarder_listener_cb(const struct zbus_channel *chan)
++{
++	const struct transfer_data *data = zbus_chan_const_msg(chan);
++
++	LOG_INF("Received message on channel %s. Test Value=%d", chan->name, data->test_value);
++}
++
++ZBUS_LISTENER_DEFINE(ipc_forwarder_listener, ipc_forwarder_listener_cb);
++ZBUS_CHAN_ADD_OBS(response_channel, ipc_forwarder_listener, 0);
++
++int main(void)
++{
++	LOG_INF("ZBUS Proxy agent IPC Forwarder Sample Application");
++	LOG_INF("Requesting on channel %s, listening on channel %s", request_channel.name,
++		response_channel.name);
++
++	struct transfer_data data = {.test_value = 1};
++
++	while (1) {
++		int ret;
++
++		ret = zbus_chan_pub(&request_channel, &data, K_MSEC(100));
++		if (ret < 0) {
++			LOG_ERR("Failed to publish on channel %s: %d", request_channel.name, ret);
++		} else {
++			LOG_INF("Published on channel %s. Test Value=%d", request_channel.name,
++				data.test_value);
++		}
++
++		data.test_value++;
++		k_sleep(K_SECONDS(10));
++	}
++	return 0;
++}
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/sysbuild.cmake b/samples/subsys/zbus/proxy_agent_ipc/sysbuild.cmake
+new file mode 100644
+index 0000000000000..2a1b2104e0dd9
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/sysbuild.cmake
+@@ -0,0 +1,22 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++if("${SB_CONFIG_REMOTE_BOARD}" STREQUAL "")
++  message(FATAL_ERROR
++  "Target ${BOARD} not supported for this sample. "
++  "There is no remote board selected in Kconfig.sysbuild")
++endif()
++
++# Add remote project
++ExternalZephyrProject_Add(
++  APPLICATION remote_app
++  SOURCE_DIR ${APP_DIR}/remote
++  BOARD ${SB_CONFIG_REMOTE_BOARD}
++  BOARD_REVISION ${BOARD_REVISION}
++)
++
++sysbuild_add_dependencies(CONFIGURE ${DEFAULT_IMAGE} remote_app)
++sysbuild_add_dependencies(FLASH ${DEFAULT_IMAGE} remote_app)

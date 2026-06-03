@@ -1,0 +1,22 @@
+#
+# Copyright (c) 2026 Nordic Semiconductor ASA
+#
+# SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
+#
+
+menuconfig APP_ZBUS_IPC_HELLO
+	bool "zbus IPC hello"
+	depends on BOARD_THINGY91X_NRF9151_NS
+	select ZBUS_PROXY_AGENT
+	select ZBUS_PROXY_AGENT_IPC
+	help
+	  Enables a simple zbus request/response exchange between the
+	  Thingy:91 X nRF9151 and nRF5340 over the serial IPC backend.
+
+if APP_ZBUS_IPC_HELLO
+
+module = APP_ZBUS_IPC_HELLO
+module-str = zbus_ipc_hello
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # APP_ZBUS_IPC_HELLO

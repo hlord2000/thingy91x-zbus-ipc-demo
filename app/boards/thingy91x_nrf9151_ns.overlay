@@ -15,11 +15,20 @@
 		nordic,modem-trace-uart = &uart1;
 		zephyr,wifi = &nordic_wlan0;
 	};
+
+	zephyr,user {
+		zbus-proxy-ipc = <&zbus_hello_ipc>;
+	};
 };
 
 &uart1 {
 	status = "okay";
 	current-speed = <1000000>;
+
+	zbus_hello_ipc: ipc-serial {
+		compatible = "zephyr,ipc-serial";
+		status = "okay";
+	};
 };
 
 /* Switch to nrf7000 emulation so that scan-only mode is used. */

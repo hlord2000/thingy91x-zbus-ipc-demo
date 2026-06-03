@@ -16,6 +16,7 @@ rsource "src/modules/fota/Kconfig.fota"
 rsource "src/modules/environmental/Kconfig.environmental"
 rsource "src/modules/button/Kconfig.button"
 rsource "src/modules/storage/Kconfig.storage"
+rsource "src/modules/zbus_ipc_hello/Kconfig.zbus_ipc_hello"
 rsource "memfault/Kconfig.memfault"
 
 endmenu

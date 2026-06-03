@@ -1,0 +1,60 @@
+From 697dae468bd4273945d79cee0f8667dfd22fac52 Mon Sep 17 00:00:00 2001
+From: "Trond F. Christiansen" <trond.christiansen@nordicsemi.no>
+Date: Tue, 24 Mar 2026 10:07:29 +0100
+Subject: [PATCH] samples: zbus: proxy_agent_ipc: Fix nrf54 builds
+
+- Fixes the build configuration in sample.yaml for the zbus proxy agent
+  IPC sample, making the snippet be applied correctly to the intended
+  image.
+- Moves the SOC-specific Kconfig option to board-specific Kconfig file
+  instead of passing it as an extra argument in the sample.yaml
+
+Signed-off-by: Trond F. Christiansen <trond.christiansen@nordicsemi.no>
+---
+ .../proxy_agent_ipc/boards/nrf54h20dk_nrf54h20_cpuapp.conf | 7 +++++++
+ samples/subsys/zbus/proxy_agent_ipc/sample.yaml            | 6 ++----
+ 2 files changed, 9 insertions(+), 4 deletions(-)
+ create mode 100644 samples/subsys/zbus/proxy_agent_ipc/boards/nrf54h20dk_nrf54h20_cpuapp.conf
+
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54h20dk_nrf54h20_cpuapp.conf b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54h20dk_nrf54h20_cpuapp.conf
+new file mode 100644
+index 0000000000000..0d516d930b3e5
+--- /dev/null
++++ b/samples/subsys/zbus/proxy_agent_ipc/boards/nrf54h20dk_nrf54h20_cpuapp.conf
+@@ -0,0 +1,7 @@
++#
++# Copyright (c) 2026 Nordic Semiconductor ASA
++#
++# SPDX-License-Identifier: Apache-2.0
++#
++
++CONFIG_SOC_NRF54H20_CPURAD_ENABLE=y
+diff --git a/samples/subsys/zbus/proxy_agent_ipc/sample.yaml b/samples/subsys/zbus/proxy_agent_ipc/sample.yaml
+index c834107f09069..976a16ede180f 100644
+--- a/samples/subsys/zbus/proxy_agent_ipc/sample.yaml
++++ b/samples/subsys/zbus/proxy_agent_ipc/sample.yaml
+@@ -6,22 +6,20 @@ tests:
+     sysbuild: true
+     platform_allow:
+       - nrf54h20dk/nrf54h20/cpuapp
+-    extra_args:
+-      - ipc_CONFIG_SOC_NRF54H20_CPURAD_ENABLE=y
+ 
+   sample.zbus.proxy_agent_ipc.nrf54lm20_cpuapp_cpuflpr:
+     sysbuild: true
+     platform_allow:
+       - nrf54lm20dk/nrf54lm20a/cpuapp
+     extra_args:
+-      - ipc_SNIPPET=nordic-flpr
++      - proxy_agent_ipc_SNIPPET=nordic-flpr
+ 
+   sample.zbus.proxy_agent_ipc.nrf54l15_cpuapp_cpuflpr:
+     sysbuild: true
+     platform_allow:
+       - nrf54l15dk/nrf54l15/cpuapp
+     extra_args:
+-      - ipc_SNIPPET=nordic-flpr
++      - proxy_agent_ipc_SNIPPET=nordic-flpr
+ 
+   sample.zbus.proxy_agent_ipc.nrf5340_cpuapp_cpunet:
+     sysbuild: true

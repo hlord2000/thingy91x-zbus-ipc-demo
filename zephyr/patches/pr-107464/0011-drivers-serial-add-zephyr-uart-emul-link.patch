@@ -1,0 +1,134 @@
+From 142352459ad2d69d07670490d52e532607a922f2 Mon Sep 17 00:00:00 2001
+From: Pieter De Gendt <pieter.degendt@basalte.be>
+Date: Fri, 17 Apr 2026 19:06:44 +0200
+Subject: [PATCH] drivers: serial: Add zephyr,uart-emul-link
+
+Add a virtual device to link two zephyr,uart-emul instances.
+Useful for testing purposes.
+
+Signed-off-by: Pieter De Gendt <pieter.degendt@basalte.be>
+---
+ drivers/serial/CMakeLists.txt                 |  1 +
+ drivers/serial/Kconfig.emul                   |  8 +++
+ drivers/serial/uart_emul_link.c               | 64 +++++++++++++++++++
+ .../serial/zephyr,uart-emul-link.yaml         | 11 ++++
+ 4 files changed, 84 insertions(+)
+ create mode 100644 drivers/serial/uart_emul_link.c
+ create mode 100644 dts/bindings/serial/zephyr,uart-emul-link.yaml
+
+diff --git a/drivers/serial/CMakeLists.txt b/drivers/serial/CMakeLists.txt
+index 4869c292b9815..4fdc3cedf6616 100644
+--- a/drivers/serial/CMakeLists.txt
++++ b/drivers/serial/CMakeLists.txt
+@@ -36,6 +36,7 @@ zephyr_library_sources_ifdef(CONFIG_UART_CDNS uart_cdns.c)
+ zephyr_library_sources_ifdef(CONFIG_UART_CMSDK_APB uart_cmsdk_apb.c)
+ zephyr_library_sources_ifdef(CONFIG_UART_EFINIX_SAPPIHIRE uart_efinix_sapphire.c)
+ zephyr_library_sources_ifdef(CONFIG_UART_EMUL uart_emul.c)
++zephyr_library_sources_ifdef(CONFIG_UART_EMUL_LINK uart_emul_link.c)
+ zephyr_library_sources_ifdef(CONFIG_UART_ENE_KB106X uart_ene_kb106x.c)
+ zephyr_library_sources_ifdef(CONFIG_UART_ENE_KB1200 uart_ene_kb1200.c)
+ zephyr_library_sources_ifdef(CONFIG_UART_ESP32 uart_esp32.c)
+diff --git a/drivers/serial/Kconfig.emul b/drivers/serial/Kconfig.emul
+index 8427f41a2c0fc..4408beb29e37f 100644
+--- a/drivers/serial/Kconfig.emul
++++ b/drivers/serial/Kconfig.emul
+@@ -32,4 +32,12 @@ config UART_EMUL_WORK_Q_PRIORITY
+ 	int "UART emulator work queue thread priority"
+ 	default 1
+ 
++config UART_EMUL_LINK
++	bool "Emulated UART driver link"
++	default y
++	depends on UART_EMUL
++	depends on DT_HAS_ZEPHYR_UART_EMUL_LINK_ENABLED
++	help
++	  Enable a helper driver to link two emulated UART instances.
++
+ endif # UART_EMUL
+diff --git a/drivers/serial/uart_emul_link.c b/drivers/serial/uart_emul_link.c
+new file mode 100644
+index 0000000000000..3f6d9453c57b6
+--- /dev/null
++++ b/drivers/serial/uart_emul_link.c
+@@ -0,0 +1,64 @@
++/*
++ * SPDX-FileCopyrightText: 2026 Basalte bv
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#define DT_DRV_COMPAT zephyr_uart_emul_link
++
++#include <zephyr/drivers/serial/uart_emul.h>
++#include <zephyr/kernel.h>
++#include <zephyr/logging/log.h>
++
++LOG_MODULE_REGISTER(uart_emul_link, CONFIG_UART_LOG_LEVEL);
++
++struct uart_emul_link_config {
++	const struct device *uart_devs[2];
++};
++
++static void uart_emul_link_forward(const struct device *sender, size_t size, void *user_data)
++{
++	const struct device *receiver = user_data;
++	uint8_t buf[32];
++	size_t recv, sent;
++
++	ARG_UNUSED(size);
++
++	while (true) {
++		recv = uart_emul_get_tx_data(sender, buf, sizeof(buf));
++		if (recv == 0) {
++			break;
++		}
++
++		sent = uart_emul_put_rx_data(receiver, buf, recv);
++		if (sent < recv) {
++			LOG_ERR("Dropped %zu bytes", recv - sent);
++		}
++	}
++}
++
++static int uart_emul_link_init(const struct device *dev)
++{
++	const struct uart_emul_link_config *cfg = dev->config;
++
++	uart_emul_callback_tx_data_ready_set(cfg->uart_devs[0], uart_emul_link_forward,
++					     (void *)cfg->uart_devs[1]);
++	uart_emul_callback_tx_data_ready_set(cfg->uart_devs[1], uart_emul_link_forward,
++					     (void *)cfg->uart_devs[0]);
++
++	return 0;
++}
++
++#define UART_EMUL_LINK_DEFINE(inst)                                                                \
++	BUILD_ASSERT(DT_INST_PROP_LEN(inst, uarts) == 2U,                                          \
++		     "zephyr,uart-emul-link requires 2 UART devices");                             \
++	static const struct uart_emul_link_config uart_emul_link_##inst##_cfg = {                  \
++		.uart_devs =                                                                       \
++			{                                                                          \
++				DEVICE_DT_GET(DT_INST_PHANDLE_BY_IDX(inst, uarts, 0)),             \
++				DEVICE_DT_GET(DT_INST_PHANDLE_BY_IDX(inst, uarts, 1)),             \
++			},                                                                         \
++	};                                                                                         \
++	DEVICE_DT_INST_DEFINE(inst, uart_emul_link_init, NULL, NULL, &uart_emul_link_##inst##_cfg, \
++			      POST_KERNEL, CONFIG_SERIAL_INIT_PRIORITY, NULL);
++
++DT_INST_FOREACH_STATUS_OKAY(UART_EMUL_LINK_DEFINE)
+diff --git a/dts/bindings/serial/zephyr,uart-emul-link.yaml b/dts/bindings/serial/zephyr,uart-emul-link.yaml
+new file mode 100644
+index 0000000000000..95b5f422d2449
+--- /dev/null
++++ b/dts/bindings/serial/zephyr,uart-emul-link.yaml
+@@ -0,0 +1,11 @@
++# SPDX-FileCopyrightText: 2026 Basalte bv
++# SPDX-License-Identifier: Apache-2.0
++
++description: UART Emulator link
++
++compatible: "zephyr,uart-emul-link"
++
++properties:
++  uarts:
++    type: phandles
++    required: true
